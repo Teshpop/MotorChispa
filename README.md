@@ -45,6 +45,7 @@ También acepta inglés (`box.texture = "lava"`, `world.wireframe = true`).
 
 - `/` — Motor Chispa
 - `/chispa` — Visor 3D de Chispa, la mascota (animaciones, caras, triángulos y piezas separadas)
+- `/presentacion` — Presentación interactiva en 3D para la parte teórica del taller: Chispa reacciona a cada botón. Teclas: ← → avanzar, F pantalla completa, M música (lofi generada con ElevenLabs).
 
 ## Tecnología
 
