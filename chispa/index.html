@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chispa, la mascota</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: juguete de estudio de animación, cálido y curioso
+   IDEA: una tornamesa de presentación de personaje (turnaround) como en un estudio de arte 3D
+   PICTURE: Chispa sobre una plataforma iluminada, a pantalla completa
+   COLOUR and TYPE: noche tinta, menta del cuerpo, naranja de acentos; Baloo 2 + Rubik
+   LAYOUT: personaje al centro, ficha arriba a la izquierda, controles en una barra inferior */
+:root{color-scheme:dark;--bg:#10142a;--panel:#161b30;--panel2:#1f2640;--ink:#f3f1ea;--mut:#a9b0c6;--acc:#ff7a1a;--mint:#19c2a0;--line:#2b3352}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.45 Rubik,system-ui,sans-serif}
+#view{position:fixed;inset:0}#view canvas{display:block;width:100%;height:100%;touch-action:none}
+.card{position:fixed;top:16px;left:16px;max-width:min(340px,calc(100vw - 32px));pointer-events:none}
+h1{font:800 44px/1 'Baloo 2',sans-serif;margin:0;text-shadow:0 3px 0 #0006}
+h1 span{color:var(--acc)}
+.card p{margin:6px 0 10px;color:var(--mut)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{background:#0b0e1acc;border:1px solid #ffffff1f;border-radius:10px;padding:4px 9px;font-size:13px;white-space:nowrap}
+.chip b{color:var(--mint);font-weight:600;font-variant-numeric:tabular-nums}
+.bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(860px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px 14px;display:grid;gap:10px;box-shadow:0 18px 40px #0008}
+.grp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.grp>span{color:var(--mut);font-size:13px;width:84px;flex:none}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:0 12px;min-height:40px;font-size:14px}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#1b0d00;font-weight:600}
+button:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+.tip{position:fixed;right:16px;top:16px;color:var(--mut);font-size:13px;background:#0b0e1aaa;padding:6px 10px;border-radius:10px}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mut)}
+@media (max-width:640px){h1{font-size:34px}.card p{font-size:14px}.grp>span{width:auto;margin-right:2px}.card p{display:none}.tip{display:none}.bar{padding:10px}button{min-height:38px;padding:0 10px;font-size:13px}}
+</style>
+</head>
+<body>
+<div id="load">Cargando a Chispa…</div>
+<div id="view"></div>
+<div class="card">
+  <h1>Chis<span>pa</span></h1>
+  <p>La mascota del taller: una mecánica de motores que carga su propio motor en la espalda. Está hecha solo con figuras básicas.</p>
+  <div class="chips"><div class="chip">Piezas <b id="cP">0</b></div><div class="chip">Triángulos <b id="cT">0</b></div></div>
+</div>
+<div class="tip">Arrastra para girar · rueda o pellizco para acercar</div>
+<div class="bar">
+  <div class="grp" id="gA"><span>Animación</span></div>
+  <div class="grp" id="gE"><span>Cara</span></div>
+  <div class="grp" id="gV"><span>Ver</span></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+/* =========================================================
+   crearChispa(): construye el personaje con primitivas.
+   Devuelve { root, parts, setCara(nombre), update(t, anim) }
+   ========================================================= */
+function crearChispa(){
+  const C={mint:0x19c2a0,cream:0xf2ead3,orange:0xff7a1a,dark:0x2a2f45,steel:0x8b93a7};
+  const mats=[];
+  const M=(color,o={})=>{const m=new THREE.MeshStandardMaterial(Object.assign({color,roughness:.55,metalness:.05},o));mats.push(m);return m};
+  const mMint=M(C.mint),mCream=M(C.cream),mOr=M(C.orange),mDark=M(C.dark,{roughness:.7}),mSteel=M(C.steel,{metalness:.6,roughness:.35});
+  const mGlow=M(C.orange,{emissive:0xff5a00,emissiveIntensity:1.4});
+  const parts=[];
+  const mesh=(geo,mat,name)=>{const m=new THREE.Mesh(geo,mat);m.castShadow=m.receiveShadow=true;m.name=name;parts.push(m);return m};
+  const grp=(name,x=0,y=0,z=0)=>{const g=new THREE.Group();g.name=name;g.position.set(x,y,z);return g};
+
+  /* caja redondeada (para cabeza y mochila) */
+  function roundBox(w,h,d,r){
+    const iw=w-2*r,ih=h-2*r,rr=Math.min(iw,ih)*.18,s=new THREE.Shape(),x=-iw/2,y=-ih/2;
+    s.moveTo(x+rr,y);s.lineTo(x+iw-rr,y);s.quadraticCurveTo(x+iw,y,x+iw,y+rr);s.lineTo(x+iw,y+ih-rr);s.quadraticCurveTo(x+iw,y+ih,x+iw-rr,y+ih);
+    s.lineTo(x+rr,y+ih);s.quadraticCurveTo(x,y+ih,x,y+ih-rr);s.lineTo(x,y+rr);s.quadraticCurveTo(x,y,x+rr,y);
+    const g=new THREE.ExtrudeGeometry(s,{depth:d-2*r,bevelEnabled:true,bevelSize:r,bevelThickness:r,bevelSegments:4,curveSegments:6});
+    g.translate(0,0,-(d-2*r)/2);g.computeVertexNormals();return g}
+
+  const root=grp('Chispa');
+  const hips=grp('cadera',0,.55,0);root.add(hips);
+
+  /* cuerpo */
+  const body=mesh(new THREE.SphereGeometry(.5,32,24),mMint,'cuerpo');body.scale.set(1,1,.86);body.position.y=.42;hips.add(body);
+  const belt=mesh(new THREE.TorusGeometry(.47,.05,10,40),mOr,'cinturón');belt.rotation.x=Math.PI/2;belt.scale.set(1,.86,1);belt.position.y=.3;hips.add(belt);
+  const buckle=mesh(new THREE.BoxGeometry(.16,.12,.06),mDark,'hebilla');buckle.position.set(0,.3,.42);hips.add(buckle);
+  const badge=mesh(new THREE.CylinderGeometry(.11,.11,.04,24),mCream,'insignia');badge.rotation.x=Math.PI/2;badge.position.set(.18,.62,.38);badge.rotation.y=.35;hips.add(badge);
+  const bolt=mesh(new THREE.CylinderGeometry(.045,.045,.05,6),mOr,'tornillo');bolt.rotation.x=Math.PI/2;bolt.position.set(.19,.62,.41);bolt.rotation.y=.35;hips.add(bolt);
+
+  /* piernas */
+  const legs=[-1,1].map(s=>{
+    const p=grp(s<0?'pierna_izq':'pierna_der',s*.2,0,0);hips.add(p);
+    const l=mesh(new THREE.CylinderGeometry(.09,.1,.4,16),mDark,'pierna');l.position.y=-.2;p.add(l);
+    const b=mesh(new THREE.SphereGeometry(.16,20,14),mOr,'bota');b.scale.set(1,.65,1.35);b.position.set(0,-.46,.05);p.add(b);
+    return p});
+
+  /* brazos */
+  const arms=[-1,1].map(s=>{
+    const p=grp(s<0?'brazo_izq':'brazo_der',s*.5,.62,0);hips.add(p);
+    const sh=mesh(new THREE.SphereGeometry(.12,18,12),mOr,'hombro');p.add(sh);
+    const a=mesh(new THREE.CylinderGeometry(.075,.07,.42,14),mCream,'brazo');a.position.y=-.24;p.add(a);
+    const h=mesh(new THREE.SphereGeometry(.13,18,14),mDark,'mano');h.position.y=-.5;p.add(h);
+    p.rotation.z=s*.18;p.userData.s=s;return p});
+
+  /* llave inglesa en la mano izquierda */
+  const wrench=grp('llave',0,-.52,.06);arms[0].add(wrench);
+  const wh=mesh(new THREE.BoxGeometry(.06,.42,.035),mSteel,'mango');wh.position.y=-.12;wrench.add(wh);
+  const wr=mesh(new THREE.TorusGeometry(.085,.032,8,20,Math.PI*1.55),mSteel,'boca');wr.position.y=-.38;wr.rotation.z=Math.PI*1.22;wrench.add(wr);
+  wrench.rotation.x=.9;
+
+  /* mochila con el motor (engrane) */
+  const pack=mesh(roundBox(.56,.56,.26,.06),mDark,'mochila');pack.position.set(0,.45,-.47);hips.add(pack);
+  const gear=grp('engrane',0,.45,-.62);hips.add(gear);
+  gear.add(mesh(new THREE.TorusGeometry(.16,.055,10,28),mOr,'engrane'));
+  for(let i=0;i<8;i++){const t=mesh(new THREE.BoxGeometry(.08,.09,.07),mOr,'diente');const a=i/8*Math.PI*2;t.position.set(Math.cos(a)*.23,Math.sin(a)*.23,0);t.rotation.z=a;gear.add(t)}
+  gear.add(mesh(new THREE.CylinderGeometry(.06,.06,.1,12),mSteel,'eje')).rotation.x=Math.PI/2;
+
+  /* cabeza: un monitor retro con la cara en pantalla */
+  const head=grp('cabeza',0,.9,0);hips.add(head);
+  const neck=mesh(new THREE.CylinderGeometry(.1,.12,.14,14),mDark,'cuello');neck.position.y=.02;head.add(neck);
+  const skull=mesh(roundBox(.92,.74,.7,.1),mCream,'monitor');skull.position.y=.45;head.add(skull);
+  const frame=mesh(roundBox(.76,.56,.06,.025),mDark,'marco');frame.position.set(0,.46,.33);head.add(frame);
+  const cv=document.createElement('canvas');cv.width=32;cv.height=24;const g2=cv.getContext('2d');
+  const faceTex=new THREE.CanvasTexture(cv);faceTex.magFilter=faceTex.minFilter=THREE.NearestFilter;faceTex.generateMipmaps=false;faceTex.encoding=THREE.sRGBEncoding;
+  const screenM=new THREE.MeshBasicMaterial({map:faceTex});mats.push(screenM);
+  const screen=mesh(new THREE.PlaneGeometry(.68,.5),screenM,'pantalla');screen.position.set(0,.46,.365);screen.castShadow=false;head.add(screen);
+  [-1,1].map(s=>{const e=mesh(new THREE.CylinderGeometry(.12,.12,.08,20),mOr,'perilla');e.rotation.z=Math.PI/2;e.position.set(s*.49,.45,0);head.add(e)});
+  const ant=grp('antena',0,.88,0);head.add(ant);
+  ant.add(mesh(new THREE.CylinderGeometry(.022,.022,.32,8),mDark,'varilla')).position.y=.14;
+  const bulb=mesh(new THREE.SphereGeometry(.08,16,12),mGlow,'foco');bulb.position.y=.33;bulb.castShadow=false;ant.add(bulb);
+  const lamp=new THREE.PointLight(0xff7a1a,.8,1.6);lamp.position.y=.33;ant.add(lamp);
+
+  /* caras en pixel art (32 x 24) */
+  const FG='#5ff5d6';
+  const px=(x,y,w=1,h=1)=>g2.fillRect(x,y,w,h);
+  const CARAS={
+    normal:b=>{if(b){px(8,11,5,1);px(19,11,5,1)}else{px(8,7,5,7);px(19,7,5,7);g2.fillStyle='#0d1b2a';px(10,8,2,2);px(21,8,2,2);g2.fillStyle=FG}px(13,18,6,1)},
+    feliz:()=>{px(8,10,1,2);px(9,9,1,1);px(10,8,2,1);px(12,9,1,1);px(13,10,1,2);px(19,10,1,2);px(20,9,1,1);px(21,8,2,1);px(23,9,1,1);px(24,10,1,2);px(11,16,1,1);px(12,17,1,1);px(13,18,6,1);px(19,17,1,1);px(20,16,1,1)},
+    sorpresa:()=>{[[7,6],[19,6]].forEach(([x,y])=>{px(x+1,y,5,1);px(x+1,y+8,5,1);px(x,y+1,1,7);px(x+6,y+1,1,7);px(x+3,y+3,1,3)});px(15,16,3,1);px(15,19,3,1);px(14,17,1,2);px(18,17,1,2)},
+    enojo:()=>{px(7,6,2,1);px(9,7,2,1);px(11,8,2,1);px(19,8,2,1);px(21,7,2,1);px(23,6,2,1);px(8,10,5,4);px(19,10,5,4);px(12,18,8,1);px(11,19,1,1);px(20,19,1,1)},
+    dormido:()=>{px(8,12,5,1);px(19,12,5,1);px(14,18,4,1);g2.font='bold 7px monospace';g2.fillText('z',25,7);g2.font='bold 5px monospace';g2.fillText('z',22,4)}
+  };
+  let cara='normal',blink=false;
+  function drawFace(){g2.fillStyle='#0d1b2a';g2.fillRect(0,0,32,24);
+    g2.fillStyle='#ffffff08';for(let y=0;y<24;y+=2)g2.fillRect(0,y,32,1);
+    g2.fillStyle=FG;CARAS[cara](blink);faceTex.needsUpdate=true}
+  drawFace();
+
+  /* posiciones base y dirección para la "vista de piezas" */
+  const EXP=[[head,0,.38,0],[arms[0],-.45,0,0],[arms[1],.45,0,0],[legs[0],-.15,-.25,0],[legs[1],.15,-.25,0],[pack,0,0,-.4],[gear,0,0,-.75],[wrench,0,-.25,.35],[belt,0,0,.25],[badge,0,0,.3],[bolt,0,0,.38],[buckle,0,0,.4],[screen,0,0,.35],[frame,0,0,.22],[ant,0,.35,0]];
+  EXP.forEach(e=>e.push(e[0].position.clone()));
+
+  let nextBlink=2;
+  function update(t,dt,anim,explode){
+    if(cara==='normal'){if(t>nextBlink&&!blink){blink=true;drawFace()}if(t>nextBlink+.12&&blink){blink=false;drawFace();nextBlink=t+2+Math.random()*3}}
+    gear.rotation.z+=dt*(anim==='caminar'?5:1.5);
+    bulb.material.emissiveIntensity=1.1+Math.sin(t*4)*.4;
+    /* reinicio de pose */
+    hips.position.y=.55;root.position.y=0;root.scale.set(1,1,1);
+    legs.forEach(l=>l.rotation.set(0,0,0));
+    arms.forEach(a=>{a.rotation.set(0,0,a.userData.s*.18)});
+    head.rotation.set(0,0,0);ant.rotation.set(0,0,0);
+    if(anim==='reposo'){
+      hips.position.y+=Math.sin(t*2)*.015;head.rotation.z=Math.sin(t*.8)*.06;head.rotation.x=Math.sin(t*.6)*.04;
+      arms.forEach(a=>a.rotation.z+=a.userData.s*Math.sin(t*2)*.04);ant.rotation.z=Math.sin(t*2.2)*.12}
+    else if(anim==='caminar'){
+      const w=t*7,s=Math.sin(w);
+      legs[0].rotation.x=s*.6;legs[1].rotation.x=-s*.6;arms[0].rotation.x=-s*.5;arms[1].rotation.x=s*.5;
+      hips.position.y+=Math.abs(Math.cos(w))*.06;head.rotation.z=s*.05;ant.rotation.x=-.25+Math.cos(w*2)*.15}
+    else if(anim==='saludar'){
+      arms[1].rotation.z=2.5+Math.sin(t*9)*.35;arms[1].rotation.x=-.2;head.rotation.z=-.12;head.rotation.y=Math.sin(t*1.5)*.1;
+      hips.position.y+=Math.sin(t*3)*.02;ant.rotation.z=Math.sin(t*9)*.2}
+    else if(anim==='saltar'){
+      const ph=(t%1.3)/1.3;
+      if(ph<.25){const k=Math.sin(ph/.25*Math.PI);root.scale.set(1+k*.12,1-k*.18,1+k*.12)}
+      else if(ph<.85){const k=(ph-.25)/.6;root.position.y=Math.sin(k*Math.PI)*.9;root.scale.set(.94,1.08,.94);
+        arms.forEach(a=>a.rotation.z=a.userData.s*1.9);legs.forEach(l=>l.rotation.x=-.25);ant.rotation.x=.4*Math.cos(k*Math.PI)}
+      else{const k=Math.sin((ph-.85)/.15*Math.PI);root.scale.set(1+k*.1,1-k*.14,1+k*.1)}}
+    EXP.forEach(([o,x,y,z,b])=>o.position.set(b.x+x*explode,b.y+y*explode,b.z+z*explode));
+  }
+  return{root,parts,mats,update,setCara:n=>{cara=n;blink=false;drawFace()}};
+}
+
+/* =========================== Escenario =========================== */
+document.getElementById('load').remove();
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
+document.getElementById('view').appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x10142a);scene.fog=new THREE.Fog(0x10142a,8,18);
+const cam=new THREE.PerspectiveCamera(38,1,.1,100);cam.position.set(2.6,2.1,4.4);
+const ctl=new THREE.OrbitControls(cam,renderer.domElement);ctl.target.set(0,1.15,0);ctl.enableDamping=true;ctl.minDistance=2;ctl.maxDistance=9;ctl.maxPolarAngle=Math.PI*.55;ctl.enablePan=false;
+scene.add(new THREE.HemisphereLight(0xcfe8ff,0x2a2440,.7));
+const key=new THREE.DirectionalLight(0xfff1dd,2.2);key.position.set(3,5,4);key.castShadow=true;key.shadow.mapSize.set(2048,2048);
+Object.assign(key.shadow.camera,{left:-3,right:3,top:4,bottom:-2,near:1,far:15});key.shadow.radius=4;scene.add(key);
+const rim=new THREE.DirectionalLight(0x19c2a0,1.6);rim.position.set(-4,3,-4);scene.add(rim);
+const stage=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.75,.18,64),new THREE.MeshStandardMaterial({color:0x1d2340,roughness:.7}));stage.position.y=-.09;stage.receiveShadow=true;scene.add(stage);
+const ring=new THREE.Mesh(new THREE.TorusGeometry(1.62,.025,8,96),new THREE.MeshBasicMaterial({color:0xff7a1a}));ring.rotation.x=Math.PI/2;ring.position.y=.005;scene.add(ring);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(30,48),new THREE.MeshStandardMaterial({color:0x0c1024,roughness:1}));floor.rotation.x=-Math.PI/2;floor.position.y=-.18;floor.receiveShadow=true;scene.add(floor);
+
+const chispa=crearChispa();scene.add(chispa.root);
+document.getElementById('cP').textContent=chispa.parts.length;
+const triTotal=chispa.parts.reduce((n,m)=>{const g=m.geometry;return n+(g.index?g.index.count:g.attributes.position.count)/3},0);
+document.getElementById('cT').textContent=Math.round(triTotal).toLocaleString('es-MX');
+
+/* =========================== Controles =========================== */
+const st={anim:'reposo',cara:'normal',wire:false,piezas:false,girar:true};
+const btns=(id,items,key,cb)=>{const el=document.getElementById(id);
+  items.forEach(([v,l])=>{const b=document.createElement('button');b.textContent=l;b.dataset.v=v;b.setAttribute('aria-pressed',st[key]===v);
+    b.onclick=()=>{st[key]=v;el.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));cb&&cb(v)};el.appendChild(b)})};
+btns('gA',[['reposo','Reposo'],['caminar','Caminar'],['saludar','Saludar'],['saltar','Saltar']],'anim',v=>{if(v==='saludar'&&st.cara==='normal')setCara('feliz')});
+const setCara=v=>{st.cara=v;chispa.setCara(v);document.querySelectorAll('#gE button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v))};
+btns('gE',[['normal','Normal'],['feliz','Feliz'],['sorpresa','Sorpresa'],['enojo','Enojo'],['dormido','Dormido']],'cara',v=>chispa.setCara(v));
+const tg=(l,k,cb)=>{const b=document.createElement('button');b.textContent=l;b.setAttribute('aria-pressed',st[k]);b.onclick=()=>{st[k]=!st[k];b.setAttribute('aria-pressed',st[k]);cb&&cb()};document.getElementById('gV').appendChild(b)};
+tg('Triángulos','wire',()=>chispa.mats.forEach(m=>m.wireframe=st.wire));
+tg('Separar piezas','piezas');
+tg('Girar','girar');
+
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);cam.aspect=w/h;
+  const mob=w<640;cam.fov=mob?58:38;ctl.target.y=mob?.55:1.15;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+
+let t=0,last=performance.now(),ex=0,acc=0;
+function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.1);last=now;t+=dt;
+  ex+=((st.piezas?1:0)-ex)*Math.min(1,dt*6);
+  if(st.girar)chispa.root.rotation.y+=dt*.35;
+  chispa.update(t,dt,st.anim,ex);ctl.update();renderer.render(scene,cam);}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
